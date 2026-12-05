@@ -8,11 +8,14 @@ export const ACTION_PAUSE = 2;
 export const ACTION_HOWTO = 4;
 export const ACTION_MUTE = 8;
 export const ACTION_BACKSPACE = 16;
+export const ACTION_HINT = 32;
+export const ACTION_DEMO = 64;
 
 export function createInput(canvas) {
   let actions = 0;
   const vowels = [];
   const clicks = [];
+  const modes = [];
 
   function toLogical(event) {
     const rect = canvas.getBoundingClientRect();
@@ -30,6 +33,9 @@ export function createInput(canvas) {
     else if (key === 'H' || key === '?') actions |= ACTION_HOWTO;
     else if (key === 'M') actions |= ACTION_MUTE;
     else if (key === 'BACKSPACE') actions |= ACTION_BACKSPACE;
+    else if (key === 'C') actions |= ACTION_HINT;
+    else if (key === 'D') actions |= ACTION_DEMO;
+    else if (key === '1' || key === '2' || key === '3') modes.push(Number(key));
     else if (['A', 'E', 'I', 'O', 'U'].includes(key)) vowels.push(key);
   });
 
@@ -48,6 +54,9 @@ export function createInput(canvas) {
     },
     takeClicks() {
       return clicks.splice(0, clicks.length);
+    },
+    takeModes() {
+      return modes.splice(0, modes.length);
     },
   };
 }

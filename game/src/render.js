@@ -2,13 +2,18 @@
 // game over), drawn from the game state. It also remembers where it put the buttons,
 // tiles and blanks, so main.js can ask what a click hit.
 import {
-  ROUND_SECONDS,
-  ROUNDS_PER_GAME,
+  BLITZ_TARGET,
+  HINT_COST,
+  MODE_BLITZ,
+  MODES,
   VIEW_HEIGHT,
   VIEW_WIDTH,
   VOWELS,
 } from './config.js';
+import { PHRASES } from './phrases.js';
 import { PHASE_OVER, PHASE_PLAYING, PHASE_REVEALED } from './thief.js';
+
+const CATEGORY_COUNT = new Set(PHRASES.map((phrase) => phrase.category)).size;
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_HOWTO = 'howto';
@@ -215,12 +220,18 @@ export function createRenderer(canvas) {
   }
 
   function topBar(state, best) {
-    text(ctx, `ROUND ${state.roundIndex + 1}/${ROUNDS_PER_GAME}`, 60, 40, 'bold 20px Verdana, sans-serif', CREAM, 'left');
+    const modeName = (MODES.find((mode) => mode.id === state.mode) || MODES[0]).name;
+    if (state.mode === MODE_BLITZ) {
+      text(ctx, `${modeName} · PHRASE ${state.restored + 1} · TARGET ${BLITZ_TARGET}`, 60, 40, 'bold 20px Verdana, sans-serif', CREAM, 'left');
+    } else {
+      text(ctx, `${modeName} · ROUND ${state.roundIndex + 1}/${state.roundsTotal}`, 60, 40, 'bold 20px Verdana, sans-serif', CREAM, 'left');
+    }
     text(ctx, `SCORE ${state.score}`, 640, 40, 'bold 22px Verdana, sans-serif', GOLD);
-    hearts(1050, 40, state.hearts, 3);
+    if (state.mode !== MODE_BLITZ) hearts(1050, 40, state.hearts, 3);
+    else text(ctx, `RESTORED ${state.restored}`, 1220, 40, 'bold 18px Verdana, sans-serif', GREEN, 'right');
     text(ctx, `BEST ${best}`, 60, 68, '14px Verdana, sans-serif', MUTED, 'left');
     // Timer bar.
-    const frac = Math.max(0, state.timeLeft / ROUND_SECONDS);
+    const frac = Math.max(0, state.timeLeft / state.roundSeconds);
     ctx.fillStyle = '#2a3049';
     roundRect(ctx, 60, 82, 1160, 10, 5);
     ctx.fill();
@@ -262,12 +273,19 @@ export function createRenderer(canvas) {
       const cx = rect.x + rect.w / 2;
       const cy = rect.y + rect.h / 2;
       if (slot.blank) {
-        // Tile behind every blank.
-        ctx.fillStyle = slot.flash === 'good' ? '#1e4632' : slot.flash === 'bad' ? '#4a2226' : PANEL;
+        // Tile behind every blank. The golden blank glows gold until it is restored.
+        ctx.fillStyle = slot.flash === 'good' ? '#1e4632' : slot.flash === 'bad' ? '#4a2226' : slot.golden && !slot.filled ? '#4d3d14' : PANEL;
         roundRect(ctx, rect.x + 2, rect.y, SLOT_W - 4, SLOT_H, 8);
         ctx.fill();
+        if (slot.golden && !slot.filled) {
+          ctx.strokeStyle = GOLD;
+          ctx.lineWidth = 2;
+          roundRect(ctx, rect.x + 2, rect.y, SLOT_W - 4, SLOT_H, 8);
+          ctx.stroke();
+          text(ctx, '★', cx, rect.y + 9, '11px Verdana, sans-serif', GOLD);
+        }
         if (slot.filled) {
-          text(ctx, slot.ch, cx, cy + 1, 'bold 30px Georgia, serif', slot.flash === 'good' ? GREEN : CREAM);
+          text(ctx, slot.ch, cx, cy + 1, 'bold 30px Georgia, serif', slot.flash === 'good' ? GREEN : slot.golden ? GOLD : CREAM);
         }
         // Underline: gold while it is the one to fill, cream otherwise.
         ctx.strokeStyle = index === state.selected && state.phase === PHASE_PLAYING ? GOLD : '#6b7490';
@@ -298,8 +316,8 @@ export function createRenderer(canvas) {
       'Type A E I O U — or click the vowel tiles — to put them back.',
       'Blanks fill in order; click any blank to jump to it.',
       'Right vowel: +10 × streak multiplier. Wrong vowel: −5 seconds.',
-      'Beat the 45-second clock. Lose all 3 hearts and the thief escapes.',
-      'Restore all 10 phrases to close the case.',
+      'One ★ GOLDEN blank per phrase pays TRIPLE. Stuck? A clue (C) costs 40 pts.',
+      'The clock shrinks every round. Lose all 3 hearts and the thief escapes.',
     ];
   }
 
@@ -317,17 +335,26 @@ export function createRenderer(canvas) {
     });
   }
 
-  function drawTitle(state, best) {
+  function drawTitle(state, meta) {
     background();
     drawThief(ctx, 215, 330, 1.15);
-    text(ctx, 'THE VOWEL THIEF', 640, 118, 'bold 76px Georgia, serif', GOLD);
-    text(ctx, 'A word-restoration caper in ten phrases', 640, 172, 'italic 22px Georgia, serif', CREAM);
-    rulesPanel(400, 216, 800, 296);
-    if (best > 0) text(ctx, `BEST SCORE  ${best}`, 640, 548, 'bold 18px Verdana, sans-serif', MUTED);
+    text(ctx, 'THE VOWEL THIEF', 640, 104, 'bold 76px Georgia, serif', GOLD);
+    text(ctx, 'He stole every vowel. You are the detective who puts them back.', 640, 156, 'italic 22px Georgia, serif', CREAM);
+    text(ctx, `${PHRASES.length} PHRASES · ${CATEGORY_COUNT} CATEGORIES · 3 MODES · GOLDEN VOWELS · CLUES · STREAKS`, 640, 190, 'bold 14px Verdana, sans-serif', BLUE);
+    rulesPanel(400, 208, 800, 262);
     hits = { buttons: [], tiles: [], blanks: [] };
-    hits.buttons.push({ ...button('START THE HUNT', 460, 592, 360, 62, true), kind: 'start' });
-    hits.buttons.push({ ...button('HOW TO PLAY  (H)', 500, 668, 280, 46, false), kind: 'howto' });
-    text(ctx, 'Keyboard: A E I O U to fill · BACKSPACE to undo · P pause · M mute', 640, 748, '14px Verdana, sans-serif', MUTED);
+    MODES.forEach((mode, i) => {
+      const x = 400 + i * 272;
+      const best = meta.bests[mode.id] || 0;
+      hits.buttons.push({ ...button(mode.name, x, 500, 256, 54, i === 0), kind: 'mode', mode: mode.id });
+      text(ctx, mode.blurb, x + 128, 578, '12px Verdana, sans-serif', MUTED);
+      if (best > 0) text(ctx, `BEST ${best}`, x + 128, 598, 'bold 12px Verdana, sans-serif', GOLD);
+    });
+    hits.buttons.push({ ...button('HOW TO PLAY  (H)', 500, 636, 280, 44, false), kind: 'howto' });
+    text(ctx, 'Keys 1 2 3 pick a mode · D on this screen runs the demo autopilot · A E I O U fill · C clue · P pause · M mute', 640, 726, '14px Verdana, sans-serif', MUTED);
+    if (meta.stats && meta.stats.games > 0) {
+      text(ctx, `CASE FILE: ${meta.stats.games} games · ${meta.stats.restored} phrases restored · best streak ${meta.stats.bestStreak}`, 640, 758, '13px Verdana, sans-serif', MUTED);
+    }
   }
 
   function drawHowto(returnScreen) {
@@ -340,14 +367,16 @@ export function createRenderer(canvas) {
       'A E I O U keys — restore the next blank (or the blank you clicked)',
       'Click a vowel tile — same as typing that vowel',
       'Click a blank — jump to it',
+      'C — buy a clue: restores the selected blank for 40 points',
       'BACKSPACE — undo the last restored vowel',
+      '1 2 3 — pick a mode on the title screen · D — demo autopilot',
       'P — pause · M — mute · H — this panel',
     ];
     controls.forEach((line, i) => {
-      text(ctx, line, 218, 552 + i * 30, '15px Verdana, sans-serif', CREAM, 'left');
+      text(ctx, line, 218, 548 + i * 27, '15px Verdana, sans-serif', CREAM, 'left');
     });
     hits = { buttons: [], tiles: [], blanks: [] };
-    hits.buttons.push({ ...button('BACK  (H)', 520, 700, 240, 52, true), kind: 'close', returnScreen });
+    hits.buttons.push({ ...button('BACK  (H)', 520, 726, 240, 48, true), kind: 'close', returnScreen });
   }
 
   function drawPlay(state, best, lastVowel) {
@@ -377,7 +406,10 @@ export function createRenderer(canvas) {
     for (const [index, rect] of rects) {
       if (state.slots[index].blank) hits.blanks.push({ ...rect, index });
     }
-    text(ctx, 'A E I O U to fill · BACKSPACE to undo · P pause · H help · M mute', 640, 640, '14px Verdana, sans-serif', MUTED);
+    if (state.phase === PHASE_PLAYING) {
+      hits.buttons.push({ ...button(`CLUE −${HINT_COST}  (C)`, 1010, 636, 210, 44, false), kind: 'hint' });
+    }
+    text(ctx, '★ golden blank pays triple · A E I O U to fill · BACKSPACE undo · P pause · H help · M mute', 500, 658, '14px Verdana, sans-serif', MUTED);
     // Streak badge.
     if (state.streak >= 2) {
       ctx.fillStyle = GOLD;
@@ -410,16 +442,27 @@ export function createRenderer(canvas) {
     text(ctx, state.won || state.score > 0 ? stateRank(state) : 'ROOKIE SLEUTH', 640, 500, 'bold 20px Verdana, sans-serif', BLUE);
     text(ctx, `${state.score}`, 640, 566, 'bold 72px Georgia, serif', CREAM);
     text(ctx, 'POINTS', 640, 616, '14px Verdana, sans-serif', MUTED);
+    const restoredLine = state.mode === MODE_BLITZ
+      ? `${state.restored} phrases restored (target ${BLITZ_TARGET})`
+      : `${state.restored} / ${state.roundsTotal} phrases restored`;
     text(
       ctx,
-      `${state.restored} / ${ROUNDS_PER_GAME} phrases restored   ·   ${accuracyOf(state)}% accurate   ·   Best ${best}`,
+      `${restoredLine}   ·   ${accuracyOf(state)}% accurate   ·   Best ${best}`,
       640,
-      664,
+      652,
+      '16px Verdana, sans-serif',
+      MUTED,
+    );
+    text(
+      ctx,
+      `Best streak ${state.bestStreak}   ·   ★ golden vowels ${state.goldenFound}   ·   clues used ${state.hintsUsed}`,
+      640,
+      682,
       '16px Verdana, sans-serif',
       MUTED,
     );
     hits = { buttons: [], tiles: [], blanks: [] };
-    hits.buttons.push({ ...button('PLAY AGAIN', 460, 700, 360, 60, true), kind: 'restart' });
+    hits.buttons.push({ ...button('PLAY AGAIN', 460, 712, 360, 56, true), kind: 'restart' });
   }
 
   function filledCountOf(state) {
@@ -442,8 +485,10 @@ export function createRenderer(canvas) {
   }
 
   return {
-    draw(state, screen, best, lastVowel, howtoReturn) {
-      if (screen === SCREEN_TITLE) drawTitle(state, best);
+    draw(state, screen, meta, lastVowel, howtoReturn) {
+      const best = typeof meta === 'number' ? meta : meta.best;
+      const fullMeta = typeof meta === 'number' ? { best: meta, bests: {}, stats: null } : meta;
+      if (screen === SCREEN_TITLE) drawTitle(state, fullMeta);
       else if (screen === SCREEN_HOWTO) drawHowto(howtoReturn);
       else if (screen === SCREEN_PLAY) drawPlay(state, best, lastVowel);
       else if (screen === SCREEN_PAUSED) {
@@ -465,7 +510,7 @@ export function createRenderer(canvas) {
       }
       for (const btn of hits.buttons) {
         if (x >= btn.x && x <= btn.x + btn.w && y >= btn.y && y <= btn.y + btn.h) {
-          return { kind: btn.kind, returnScreen: btn.returnScreen };
+          return { kind: btn.kind, returnScreen: btn.returnScreen, mode: btn.mode };
         }
       }
       return null;

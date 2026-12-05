@@ -28,6 +28,17 @@ function restoreSome(game, fraction) {
   return last;
 }
 
+/** Make sure an unfilled blank still carries the golden glow for the play scene. */
+function keepGoldenVisible(game) {
+  const slots = game.state.slots;
+  const golden = slots.find((slot) => slot.golden);
+  if (golden && !golden.filled) return;
+  const candidate = slots.find((slot) => slot.blank && !slot.filled);
+  if (!candidate) return;
+  for (const slot of slots) slot.golden = false;
+  candidate.golden = true;
+}
+
 /** Play one whole round to the end, with one deliberate wrong guess for realism. */
 function playRound(game, withMistake) {
   if (withMistake) {
@@ -44,18 +55,27 @@ function playRound(game, withMistake) {
   game.step(REVEAL_SECONDS + 0.1);
 }
 
+function fakeMeta(best) {
+  return {
+    best,
+    bests: { classic: best, blitz: 2310, daily: 1180 },
+    stats: { games: 14, restored: 121, bestStreak: 23, golden: 31 },
+  };
+}
+
 /**
- * Set `game` to the named scene and return the screen to draw and the best score to
- * show. Unknown names stage the title.
+ * Set `game` to the named scene and return the screen to draw and the meta
+ * (best scores and lifetime stats) to show. Unknown names stage the title.
  */
 export function stageShot(name, game) {
   if (name === 'howto') {
-    return { screen: SCREEN_HOWTO, best: 0, lastVowel: null, howtoReturn: SCREEN_TITLE };
+    return { screen: SCREEN_HOWTO, meta: fakeMeta(0), lastVowel: null, howtoReturn: SCREEN_TITLE };
   }
   if (name === 'play') {
     const last = restoreSome(game, 0.6);
+    keepGoldenVisible(game);
     game.state.timeLeft = 23.7;
-    return { screen: SCREEN_PLAY, best: 1240, lastVowel: last, howtoReturn: SCREEN_TITLE };
+    return { screen: SCREEN_PLAY, meta: fakeMeta(1240), lastVowel: last, howtoReturn: SCREEN_TITLE };
   }
   if (name === 'end') {
     let round = 0;
@@ -64,7 +84,7 @@ export function stageShot(name, game) {
       round += 1;
       if (round > 20) break; // never spin forever if the rules change
     }
-    return { screen: SCREEN_OVER, best: game.state.score, lastVowel: null, howtoReturn: SCREEN_TITLE };
+    return { screen: SCREEN_OVER, meta: fakeMeta(game.state.score), lastVowel: null, howtoReturn: SCREEN_TITLE };
   }
-  return { screen: SCREEN_TITLE, best: 0, lastVowel: null, howtoReturn: SCREEN_TITLE };
+  return { screen: SCREEN_TITLE, meta: fakeMeta(1240), lastVowel: null, howtoReturn: SCREEN_TITLE };
 }

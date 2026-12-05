@@ -49,9 +49,25 @@ export function createSound() {
     click() {
       note(660, 0.06, 'sine');
     },
-    correct() {
-      note(523.25, 0.09, 'sine');
-      note(783.99, 0.12, 'sine', 0.07);
+    correct(streak = 0) {
+      // The blip climbs a pentatonic ladder as the streak grows: the ear hears
+      // the multiplier before the eye reads it.
+      const ladder = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+      const base = ladder[Math.min(Math.floor(streak / 3), ladder.length - 1)];
+      note(base, 0.09, 'sine');
+      note(base * 1.5, 0.12, 'sine', 0.07);
+    },
+    golden() {
+      note(1318.5, 0.1, 'sine');
+      note(1568, 0.14, 'sine', 0.08);
+      note(2093, 0.2, 'sine', 0.16);
+    },
+    hint() {
+      note(440, 0.08, 'sine');
+      note(554.37, 0.12, 'sine', 0.07);
+    },
+    tick() {
+      note(1174.66, 0.05, 'square');
     },
     wrong() {
       note(160, 0.22, 'square');
